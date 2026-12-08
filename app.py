@@ -4,6 +4,7 @@ Run:  streamlit run app.py
 Needs `stress_model.joblib` (saved by the notebook) in the same folder as this file.
 """
 import os
+import sys
 
 import joblib
 import pandas as pd
@@ -118,14 +119,17 @@ def _sig(files):
 
 @st.cache_resource(show_spinner=False)
 def load_models(sig):
-    found = {}
-    for name, fn in MODEL_FILES.items():
-        p = os.path.join(HERE, fn)
-        if os.path.exists(p):
-            found[name] = joblib.load(p)
-    if not found and os.path.exists(os.path.join(HERE, LEGACY_FILE)):
-        found["Model utama"] = joblib.load(os.path.join(HERE, LEGACY_FILE))
-    return found
+    """Return (models, errors). Errors are shown in the page instead of crashing the app."""
+    found, errors = {}, []
+    todo = {n: f for n, f in MODEL_FILES.items() if os.path.exists(os.path.join(HERE, f))}
+    if not todo and os.path.exists(os.path.join(HERE, LEGACY_FILE)):
+        todo = {"Model utama": LEGACY_FILE}
+    for name, fn in todo.items():
+        try:
+            found[name] = joblib.load(os.path.join(HERE, fn))
+        except Exception as e:  # biasanya beda versi scikit-learn
+            errors.append(f"{fn}: {type(e).__name__}")
+    return found, errors
 
 
 @st.cache_data(show_spinner=False)
@@ -139,7 +143,7 @@ def load_results(sig):
     return pd.DataFrame(DEFAULT_RESULTS)
 
 
-models = load_models(_sig(list(MODEL_FILES.values()) + [LEGACY_FILE]))
+models, load_errors = load_models(_sig(list(MODEL_FILES.values()) + [LEGACY_FILE]))
 
 CONTENT = {
     "Rendah": dict(
@@ -296,7 +300,13 @@ with tab_check:
                     unsafe_allow_html=True)
 
         active = dict(models) if models else dict(st.session_state.get("models_up", {}))
-        if not active:
+        if load_errors and not active:
+            import sklearn
+            st.error("File model ada, tetapi gagal dibaca: " + "; ".join(load_errors) +
+                     f". Penyebab paling umum: versi scikit-learn di server ({sklearn.__version__}, "
+                     f"Python {sys.version.split()[0]}) berbeda dari versi di Colab saat model disimpan. "
+                     "Samakan versi di requirements.txt dengan versi di Colab, lalu reboot app.")
+        if not active and not load_errors:
             st.warning("Model belum ditemukan. Taruh `stress_lr.joblib` dan `stress_rf.joblib` "
                        "di folder yang sama dengan app.py (di GitHub jika memakai Streamlit Cloud), "
                        "atau unggah file itu di sini.")
