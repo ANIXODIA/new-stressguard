@@ -63,7 +63,7 @@ h1.hero{font-size:3.4rem;} h2.hero{font-size:2.6rem;}
 .sec{display:flex;align-items:center;gap:.6rem;margin:1.1rem 0 .6rem 0;font-size:.62rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--pink);}
 .sec:after{content:"";flex:1;border-top:1px solid var(--line);}
 .fl{display:flex;justify-content:space-between;align-items:baseline;font-weight:700;font-size:.85rem;margin-top:.5rem;}
-.fl .v{color:var(--pink);font-size:.8rem;}
+.fl .v{color:var(--pink);font-size:.8rem;white-space:nowrap;margin-left:.5rem;}
 .fd{font-size:.8rem;color:var(--muted);margin:.15rem 0 .1rem 0;}
 
 /* sliders */
@@ -110,8 +110,14 @@ CSS = "\n".join(l for l in CSS.splitlines() if l.strip())
 st.markdown(CSS, unsafe_allow_html=True)
 
 # ------------------------------------------------------------------ model
+def _sig(files):
+    """Tanda waktu file, supaya cache ikut diperbarui saat file model baru diunggah."""
+    return tuple((f, os.path.getmtime(os.path.join(HERE, f)))
+                 for f in files if os.path.exists(os.path.join(HERE, f)))
+
+
 @st.cache_resource(show_spinner=False)
-def load_models():
+def load_models(sig):
     found = {}
     for name, fn in MODEL_FILES.items():
         p = os.path.join(HERE, fn)
@@ -123,7 +129,7 @@ def load_models():
 
 
 @st.cache_data(show_spinner=False)
-def load_results():
+def load_results(sig):
     p = os.path.join(HERE, "model_results.json")
     if os.path.exists(p):
         try:
@@ -133,7 +139,7 @@ def load_results():
     return pd.DataFrame(DEFAULT_RESULTS)
 
 
-models = load_models()
+models = load_models(_sig(list(MODEL_FILES.values()) + [LEGACY_FILE]))
 
 CONTENT = {
     "Rendah": dict(
@@ -341,7 +347,7 @@ with tab_about:
 - **Model:** Logistic Regression (baseline) dan Random Forest (pembanding), dituning dengan GridSearchCV.
 - **Hasil uji:** lihat tabel perbandingan di bawah.
 """)
-    res_df = load_results().copy()
+    res_df = load_results(_sig(["model_results.json"])).copy()
     res_df = res_df.rename(columns={"model": "Model", "accuracy": "Accuracy", "macro_f1": "Macro-F1"})
     st.markdown('<div class="eyebrow" style="margin-top:1rem">Perbandingan model pada data uji</div>', unsafe_allow_html=True)
     st.dataframe(res_df.round(4), use_container_width=True, hide_index=True)
