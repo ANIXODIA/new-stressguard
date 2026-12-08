@@ -1,1 +1,0 @@
-[{"model":"LogisticRegression (baseline)","accuracy":0.5447656358,"macro_f1":0.5293386503,"weighted_f1":0.5497438006},{"model":"RandomForest (pembanding)","accuracy":0.7991927346,"macro_f1":0.7996102305,"weighted_f1":0.7716660498}]
