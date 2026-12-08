@@ -20,9 +20,9 @@ FEATURES = ["sleep_hours_per_day", "study_hours_per_week", "academic_pressure_sc
             "attendance_rate", "missed_submissions_count"]
 
 # ------------------------------------------------------------------ styling
-st.markdown("""
-<link href="https://fonts.googleapis.com/css2?family=Amatic+SC:wght@400;700&family=Courier+Prime:wght@400;700&display=swap" rel="stylesheet">
+CSS = """
 <style>
+@import url("https://fonts.googleapis.com/css2?family=Amatic+SC:wght@400;700&family=Courier+Prime:wght@400;700&display=swap");
 :root{--pink:#c2456b;--ink:#2b2622;--muted:#6f655c;--paper:#fffdfa;--sand:#ebe6db;--cream:#fbf8f3;--note:#f3e4c6;--line:#e3ddd1;}
 html,body,[class*="css"],.stApp{font-family:'Courier Prime',monospace;color:var(--ink);}
 .stApp{background:var(--sand);}
@@ -87,7 +87,10 @@ div.stButton>button:hover{background:#a93a5b;color:#fff;border:none;}
 .under{font-size:.7rem;color:var(--muted);margin-top:.5rem;line-height:1.5;}
 .hero-wrap{background:var(--cream);margin:0 -9999px;padding:1.2rem 9999px 1.4rem 9999px;}
 </style>
-""", unsafe_allow_html=True)
+"""
+# Hapus baris kosong: Markdown mengakhiri blok HTML di baris kosong, lalu CSS tampil sebagai teks.
+CSS = "\n".join(l for l in CSS.splitlines() if l.strip())
+st.markdown(CSS, unsafe_allow_html=True)
 
 # ------------------------------------------------------------------ model
 @st.cache_resource(show_spinner=False)
