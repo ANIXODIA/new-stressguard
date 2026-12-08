@@ -12,7 +12,14 @@ import streamlit as st
 st.set_page_config(page_title="StressGuard AI", page_icon="🌸", layout="wide")
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-MODEL_PATH = os.path.join(HERE, "stress_model.joblib")
+MODEL_FILES = {"Logistic Regression (baseline)": "stress_lr.joblib",
+               "Random Forest (pembanding)": "stress_rf.joblib"}
+LEGACY_FILE = "stress_model.joblib"   # model tunggal dari versi lama
+# Hasil uji dari notebook (dipakai jika model_results.json tidak ada)
+DEFAULT_RESULTS = [
+    {"model": "Logistic Regression (baseline)", "accuracy": 0.9988, "macro_f1": 0.9984},
+    {"model": "Random Forest (pembanding)", "accuracy": 0.9989, "macro_f1": 0.9984},
+]
 
 # Urutan kolom HARUS sama dengan saat training di notebook
 FEATURES = ["sleep_hours_per_day", "study_hours_per_week", "academic_pressure_score",
@@ -86,6 +93,16 @@ div.stButton>button:hover{background:#a93a5b;color:#fff;border:none;}
 .note .disc{border-top:1px solid #dcc9a4;margin-top:.7rem;padding-top:.6rem;font-size:.68rem;color:var(--muted);line-height:1.5;}
 .under{font-size:.7rem;color:var(--muted);margin-top:.5rem;line-height:1.5;}
 .hero-wrap{background:var(--cream);margin:0 -9999px;padding:1.2rem 9999px 1.4rem 9999px;}
+/* force tab + font visibility (Streamlit theme overrides) */
+button[data-baseweb="tab"]{color:#6f655c !important;opacity:1 !important;}
+button[data-baseweb="tab"] p,button[data-baseweb="tab"] div{color:#6f655c !important;opacity:1 !important;font-family:'Courier Prime',monospace !important;font-size:.9rem !important;}
+button[data-baseweb="tab"][aria-selected="true"],button[data-baseweb="tab"][aria-selected="true"] p{color:#c2456b !important;font-weight:700 !important;}
+.stApp p,.stApp li,.stApp label,.stApp .stMarkdown,.stApp div.stButton button,.stApp .fl span,.stApp .fd,.stApp .tag,.stApp .eyebrow,.stApp .sec,.stApp .disc,.stApp .under{font-family:'Courier Prime',monospace !important;}
+.stApp h1.hero,.stApp h2.hero,.stApp .brand,.stApp .brand span,.stApp .note .cat,.stApp .note .cat span,.stApp .note .quote{font-family:'Amatic SC',cursive !important;}
+div[data-testid="stSlider"] div[role="slider"] > div{display:none !important;}
+div[data-testid="stSlider"] [data-testid="stThumbValue"],div[data-testid="stSlider"] [data-testid="stSliderThumbValue"]{display:none !important;}
+div[data-testid="stSlider"] [data-testid="stTickBar"],div[data-testid="stSlider"] [data-testid="stSliderTickBar"],div[data-testid="stSlider"] [data-testid="stTickBarMin"],div[data-testid="stSlider"] [data-testid="stTickBarMax"],div[data-testid="stSlider"] [data-testid="stSliderTickBarMin"],div[data-testid="stSlider"] [data-testid="stSliderTickBarMax"]{display:none !important;}
+.ticks{display:flex;justify-content:space-between;font-size:.62rem;color:#6f655c;margin:-.2rem 0 .3rem 0;}
 </style>
 """
 # Hapus baris kosong: Markdown mengakhiri blok HTML di baris kosong, lalu CSS tampil sebagai teks.
@@ -94,13 +111,29 @@ st.markdown(CSS, unsafe_allow_html=True)
 
 # ------------------------------------------------------------------ model
 @st.cache_resource(show_spinner=False)
-def load_model():
-    if not os.path.exists(MODEL_PATH):
-        return None
-    return joblib.load(MODEL_PATH)
+def load_models():
+    found = {}
+    for name, fn in MODEL_FILES.items():
+        p = os.path.join(HERE, fn)
+        if os.path.exists(p):
+            found[name] = joblib.load(p)
+    if not found and os.path.exists(os.path.join(HERE, LEGACY_FILE)):
+        found["Model utama"] = joblib.load(os.path.join(HERE, LEGACY_FILE))
+    return found
 
 
-model = load_model()
+@st.cache_data(show_spinner=False)
+def load_results():
+    p = os.path.join(HERE, "model_results.json")
+    if os.path.exists(p):
+        try:
+            return pd.read_json(p)
+        except Exception:
+            pass
+    return pd.DataFrame(DEFAULT_RESULTS)
+
+
+models = load_models()
 
 CONTENT = {
     "Rendah": dict(
@@ -151,13 +184,35 @@ def note_html(tag, cat, probs=None, under=None):
     )
 
 
+def compare_html(preds):
+    """preds: {model_name: (class, probs)}"""
+    rows = ""
+    for name, (cls, probs) in preds.items():
+        pr = " · ".join(f"{k} {probs[k]*100:.0f}%" for k in ORDER if k in probs)
+        rows += (f'<div style="margin:.55rem 0"><b>{name}</b><br>'
+                 f'<span style="color:#c2456b;font-weight:700">{CONTENT[cls]["icon"]} {cls}</span>'
+                 f'<span style="color:#6f655c;font-size:.72rem"> &nbsp;{pr}</span></div>')
+    classes = {c for c, _ in preds.values()}
+    if len(preds) < 2:
+        verdict = ""
+    elif len(classes) == 1:
+        verdict = "Kedua model sepakat pada kategori yang sama."
+    else:
+        verdict = "Kedua model memberi kategori berbeda untuk input ini, artinya kondisimu ada di dekat batas dua kategori."
+    return ('<div class="note" style="margin-top:1.4rem"><div class="tag">Perbandingan model</div>'
+            + rows + (f'<div class="disc">{verdict}</div>' if verdict else "") + '</div>')
+
+
 def slider_field(label, desc, key, vmin, vmax, default, step, unit_fmt, tick_fmt):
     """Label + value on one row, description, then slider (value shown in the label row)."""
     val = st.session_state.get(key, default)
     st.markdown(f'<div class="fl"><span>{label}</span><span class="v">{unit_fmt(val)}</span></div>'
                 f'<div class="fd">{desc}</div>', unsafe_allow_html=True)
-    return st.slider(label, vmin, vmax, default, step=step, key=key,
-                     label_visibility="collapsed", format=tick_fmt)
+    out = st.slider(label, vmin, vmax, default, step=step, key=key,
+                    label_visibility="collapsed", format=tick_fmt)
+    st.markdown(f'<div class="ticks"><span>{tick_fmt % vmin}</span><span>{tick_fmt % vmax}</span></div>',
+                unsafe_allow_html=True)
+    return out
 
 
 # ------------------------------------------------------------------ page
@@ -170,7 +225,7 @@ with tab_home:
                 '<h1 class="hero">Kenali bebanmu, sebelum jadi terlalu berat.</h1>'
                 '<p class="lead">StressGuard AI membaca kebiasaan belajar dan kondisi emosionalmu, '
                 'lalu memberi gambaran tingkat stres: Rendah, Sedang, atau Tinggi. '
-                'Buka tab <b>Cek stres</b> untuk memulai. Ini bukan diagnosis medis.</p>',
+                'Klik tab <b>Cek stres</b> di atas untuk memulai. Ini bukan diagnosis medis.</p>',
                 unsafe_allow_html=True)
     st.markdown("<div class='note' style='max-width:520px;margin-top:2rem'>"
                 "<div class='tag'>Cara kerja singkat</div>"
@@ -234,23 +289,42 @@ with tab_check:
                     '<h2 class="hero" style="margin-top:.4rem">Sebuah gambaran, bukan label.</h2>',
                     unsafe_allow_html=True)
 
-        if predict:
-            if model is None:
-                st.session_state["result"] = ("error", None, None)
-            else:
-                row = pd.DataFrame([[sleep, study, pressure, anx, dep, burn, attend, missed]], columns=FEATURES)
-                cls = str(model.predict(row)[0])
-                probs = {str(c): float(p) for c, p in zip(model.classes_, model.predict_proba(row)[0])}
-                st.session_state["result"] = ("ok", cls, probs)
+        active = dict(models) if models else dict(st.session_state.get("models_up", {}))
+        if not active:
+            st.warning("Model belum ditemukan. Taruh `stress_lr.joblib` dan `stress_rf.joblib` "
+                       "di folder yang sama dengan app.py (di GitHub jika memakai Streamlit Cloud), "
+                       "atau unggah file itu di sini.")
+            ups = st.file_uploader("Unggah file .joblib (boleh dua sekaligus)", type=["joblib"],
+                                   accept_multiple_files=True)
+            if ups:
+                loaded = {}
+                for f in ups:
+                    nm = f.name.lower()
+                    key = ("Logistic Regression (baseline)" if "lr" in nm or "logistic" in nm
+                           else "Random Forest (pembanding)" if "rf" in nm or "forest" in nm
+                           else f.name)
+                    loaded[key] = joblib.load(f)
+                st.session_state["models_up"] = loaded
+                st.rerun()
+
+        if predict and active:
+            row = pd.DataFrame([[sleep, study, pressure, anx, dep, burn, attend, missed]], columns=FEATURES)
+            preds = {}
+            for nm, m in active.items():
+                cls = str(m.predict(row)[0])
+                probs = {str(c): float(p) for c, p in zip(m.classes_, m.predict_proba(row)[0])}
+                preds[nm] = (cls, probs)
+            st.session_state["result"] = preds
 
         res = st.session_state.get("result")
-        if res and res[0] == "error":
-            st.error("File `stress_model.joblib` tidak ditemukan. Jalankan notebook sampai sel terakhir "
-                     "(joblib.dump), lalu taruh file itu di folder yang sama dengan app.py.")
-        elif res and res[0] == "ok" and res[1] in CONTENT:
-            st.markdown(note_html("Hasil prediksi · dari model", res[1], res[2],
-                                  "Hasil dihitung dari nilai slider terakhir saat kamu menekan “Prediksi”."),
-                        unsafe_allow_html=True)
+        if active and isinstance(res, dict) and res:
+            first = next(iter(res.values()))
+            if first[0] in CONTENT:
+                st.markdown(note_html("Hasil prediksi · dari model", first[0], first[1],
+                                      "Hasil dihitung dari nilai slider terakhir saat kamu menekan “Prediksi”."),
+                            unsafe_allow_html=True)
+                if len(res) > 1:
+                    st.markdown(compare_html(res), unsafe_allow_html=True)
         else:
             st.markdown(note_html("Contoh hasil · bukan prediksi aktual", "Sedang", None,
                                   "Contoh di atas hanya menunjukkan tampilan hasil. Tekan “Prediksi” untuk hasil dari model."),
@@ -265,8 +339,16 @@ with tab_about:
 - **Data:** Student Early Stress Detection (Rishav Raj, Kaggle), 102.714 baris setelah pembersihan.
 - **Fitur (8):** jam tidur, jam belajar, tekanan akademik, kecemasan, depresi, burnout, kehadiran, tugas terlewat.
 - **Model:** Logistic Regression (baseline) dan Random Forest (pembanding), dituning dengan GridSearchCV.
-- **Hasil uji:** accuracy ≈ 0,999 dan macro-F1 ≈ 0,998 untuk kedua model.
+- **Hasil uji:** lihat tabel perbandingan di bawah.
 """)
+    res_df = load_results().copy()
+    res_df = res_df.rename(columns={"model": "Model", "accuracy": "Accuracy", "macro_f1": "Macro-F1"})
+    st.markdown('<div class="eyebrow" style="margin-top:1rem">Perbandingan model pada data uji</div>', unsafe_allow_html=True)
+    st.dataframe(res_df.round(4), use_container_width=True, hide_index=True)
+    st.bar_chart(res_df.set_index("Model")[["Accuracy", "Macro-F1"]].clip(lower=0.99))
+    st.caption("Selisih kedua model sangat kecil, jadi model sederhana (Logistic Regression) sudah cukup. "
+               "Sumbu grafik dipotong mulai 0,99 agar selisihnya terlihat.")
+
     st.markdown("""<div class='note' style='max-width:640px'><div class='tag'>Keterbatasan penting</div>
 <p>Skor yang hampir sempurna kemungkinan karena label dibentuk dari skor kecemasan, depresi, dan burnout, 
 yang berkorelasi hampir 1,00. Tanpa tiga fitur itu, akurasi turun menjadi sekitar 46%. 
