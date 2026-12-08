@@ -1,7 +1,7 @@
 """StressGuard AI - Streamlit app (UAS TIF16).
 
 Run:  streamlit run app.py
-Needs `stress_model.joblib` (saved by the notebook) in the same folder as this file.
+Needs `stress_model.joblib` in the same folder as this file.
 """
 import os
 import sys
@@ -15,14 +15,12 @@ st.set_page_config(page_title="StressGuard AI", page_icon="🌸", layout="wide")
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODEL_FILES = {"Logistic Regression (baseline)": "stress_lr.joblib",
                "Random Forest (pembanding)": "stress_rf.joblib"}
-LEGACY_FILE = "stress_model.joblib"   # model tunggal dari versi lama
-# Hasil uji dari notebook (dipakai jika model_results.json tidak ada)
+LEGACY_FILE = "stress_model.joblib"  
 DEFAULT_RESULTS = [
     {"model": "Logistic Regression (baseline)", "accuracy": 0.9988, "macro_f1": 0.9984},
     {"model": "Random Forest (pembanding)", "accuracy": 0.9989, "macro_f1": 0.9984},
 ]
 
-# Urutan kolom HARUS sama dengan saat training di notebook
 FEATURES = ["sleep_hours_per_day", "study_hours_per_week", "academic_pressure_score",
             "anxiety_score", "depression_score", "burnout_score",
             "attendance_rate", "missed_submissions_count"]
@@ -110,7 +108,7 @@ div[data-testid="stSlider"] [data-testid="stTickBar"],div[data-testid="stSlider"
 CSS = "\n".join(l for l in CSS.splitlines() if l.strip())
 st.markdown(CSS, unsafe_allow_html=True)
 
-# ------------------------------------------------------------------ model
+
 def _sig(files):
     """Tanda waktu file, supaya cache ikut diperbarui saat file model baru diunggah."""
     return tuple((f, os.path.getmtime(os.path.join(HERE, f)))
